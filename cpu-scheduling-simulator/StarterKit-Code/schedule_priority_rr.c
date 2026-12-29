@@ -2,6 +2,7 @@
  * Priority with Round-Robin Scheduling Algorithm
  * Tasks are scheduled based on priority (higher number = higher priority).
  * Within each priority level, round-robin scheduling is applied with quantum = 10ms.
+ * When only one task is left at a level, it runs to completion.
  * Tiebreaking: Tasks with equal priority execute in input order for RR.
  */
 
@@ -16,7 +17,7 @@
 // Structure to hold task with scheduling info
 typedef struct {
     Task *task;
-    int remaining_burst;
+    int original_burst;  // task->burst counts down as the task runs
     int first_run_time;
     int completion_time;
 } TaskInfo;
@@ -73,7 +74,7 @@ void schedule() {
     TaskInfo *task_info = malloc(sizeof(TaskInfo) * task_count);
     for (int i = 0; i < task_count; i++) {
         task_info[i].task = tasks[i];
-        task_info[i].remaining_burst = tasks[i]->burst;
+        task_info[i].original_burst = tasks[i]->burst;
         task_info[i].first_run_time = -1;
         task_info[i].completion_time = -1;
     }
@@ -86,7 +87,7 @@ void schedule() {
         // Find highest priority among remaining tasks
         int highest_priority = -1;
         for (int i = 0; i < task_count; i++) {
-            if (task_info[i].remaining_burst > 0) {
+            if (tasks[i]->burst > 0) {
                 if (highest_priority == -1 || tasks[i]->priority > highest_priority) {
                     highest_priority = tasks[i]->priority;
                 }
@@ -102,7 +103,7 @@ void schedule() {
             
             for (int i = 0; i < task_count; i++) {
                 // Skip if not at current priority or already done
-                if (tasks[i]->priority != highest_priority || task_info[i].remaining_burst == 0) {
+                if (tasks[i]->priority != highest_priority || tasks[i]->burst == 0) {
                     continue;
                 }
                 
@@ -111,19 +112,27 @@ void schedule() {
                     task_info[i].first_run_time = current_time;
                 }
                 
-                // Calculate time slice
-                int time_slice = (task_info[i].remaining_burst <= QUANTUM) ? 
-                                 task_info[i].remaining_burst : QUANTUM;
+                // Count the unfinished tasks at this priority level
+                int tasks_left = 0;
+                for (int j = 0; j < task_count; j++) {
+                    if (tasks[j]->priority == highest_priority && tasks[j]->burst > 0) {
+                        tasks_left++;
+                    }
+                }
+                
+                // Run for one quantum, or to completion if no other task is waiting its turn
+                int time_slice = (tasks_left == 1 || tasks[i]->burst <= QUANTUM) ?
+                                 tasks[i]->burst : QUANTUM;
                 
                 // Run the task
                 run(tasks[i], time_slice);
                 
                 // Update time and remaining burst
                 current_time += time_slice;
-                task_info[i].remaining_burst -= time_slice;
+                tasks[i]->burst -= time_slice;
                 
                 // Check if task completed
-                if (task_info[i].remaining_burst == 0) {
+                if (tasks[i]->burst == 0) {
                     task_info[i].completion_time = current_time;
                     completed++;
                 } else {
@@ -140,7 +149,7 @@ void schedule() {
     
     for (int i = 0; i < task_count; i++) {
         int turnaround_time = task_info[i].completion_time;
-        int waiting_time = turnaround_time - tasks[i]->burst;
+        int waiting_time = turnaround_time - task_info[i].original_burst;
         int response_time = task_info[i].first_run_time;
         
         total_turnaround_time += turnaround_time;
